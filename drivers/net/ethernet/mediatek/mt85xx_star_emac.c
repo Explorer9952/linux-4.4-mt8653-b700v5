@@ -343,8 +343,8 @@ static void star_tx_reclaim(struct star_priv *priv)
 
 		if (priv->tx_skb[idx]) {
 			dma_unmap_single(priv->dev,
-				\ le32_to_cpu(priv->tx_desc[idx].buffer),
-				\ priv->tx_skb[idx]->len, DMA_TO_DEVICE);
+				 le32_to_cpu(priv->tx_desc[idx].buffer),
+				 priv->tx_skb[idx]->len, DMA_TO_DEVICE);
 			priv->ndev->stats.tx_packets++;
 			priv->ndev->stats.tx_bytes += priv->tx_skb[idx]->len;
 			dev_kfree_skb_any(priv->tx_skb[idx]);

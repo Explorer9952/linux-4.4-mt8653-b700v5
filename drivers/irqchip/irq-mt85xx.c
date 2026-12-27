@@ -142,7 +142,6 @@ static struct irq_chip mt85xx_irq_chip = {
 	.irq_mask	= mt85xx_irq_mask,
 	.irq_unmask	= mt85xx_irq_unmask,
 	.irq_ack	= mt85xx_irq_ack,
-	.irq_mask_ack	= mt85xx_irq_ack,
 };
 
 static void __exception_irq_entry mt85xx_handle_irq(struct pt_regs *regs)
