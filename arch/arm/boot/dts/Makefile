@@ -771,6 +771,8 @@ dtb-$(CONFIG_MACH_DOVE) += \
 	dove-d3plug.dtb \
 	dove-dove-db.dtb \
 	dove-sbc-a510.dtb
+dtb-$(CONFIG_ARCH_MT85XX) += \
+	mt8653-zte-b700v5.dtb
 dtb-$(CONFIG_ARCH_MEDIATEK) += \
 	mt6580-evbp1.dtb \
 	mt6589-aquaris5.dtb \

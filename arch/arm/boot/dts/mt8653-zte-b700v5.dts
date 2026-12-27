@@ -1,0 +1,123 @@
+/*
+ * Device Tree for ZTE ZXV10 B700V5 (MediaTek MT8653 / MT8560 / MT85xx)
+ *
+ * Hardware layout verified from stock Linux 2.6.35 kernel1.img and
+ * U-Boot-2009.08-svn1653 dump (boot_(3).img).
+ */
+
+/dts-v1/;
+
+/ {
+	model = "ZTE ZXV10 B700V5 (MediaTek MT8653)";
+	compatible = "zte,b700v5", "mediatek,mt8653", "mediatek,mt85xx";
+
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	aliases {
+		serial0 = &uart0;
+		ethernet0 = &eth0;
+	};
+
+	chosen {
+		bootargs = "console=ttyMT0,115200n8 earlyprintk";
+		stdout-path = &uart0;
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x20000000>; /* 512 MB DDR3 (overridden by ATAGS) */
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			compatible = "marvell,sheeva-pj4", "arm,arm1176jzf-s";
+			device_type = "cpu";
+			reg = <0>;
+		};
+	};
+
+	l2c: cache-controller@50000000 {
+		compatible = "arm,pl310-cache";
+		reg = <0x50000000 0x2000>;
+		cache-unified;
+		cache-level = <2>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		intc: interrupt-controller@70008000 {
+			compatible = "mediatek,mt85xx-intc";
+			reg = <0x70008000 0x1000>,
+			      <0x70024000 0x1000>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+		};
+
+		timer@70008060 {
+			compatible = "mediatek,mt85xx-timer";
+			reg = <0x70008000 0x1000>;
+			interrupt-parent = <&intc>;
+			interrupts = <27>;
+		};
+
+		uart0: serial@7000c000 {
+			compatible = "mediatek,mt85xx-uart";
+			reg = <0x7000c000 0x100>;
+			interrupt-parent = <&intc>;
+			interrupts = <14>;
+		};
+
+		nand: nand@7001e400 {
+			compatible = "mediatek,mt85xx-nand";
+			reg = <0x7001e400 0x800>,
+			      <0x7001ec00 0x400>;
+			interrupt-parent = <&intc>;
+			interrupts = <33>;
+			status = "okay";
+		};
+
+		eth0: ethernet@70033000 {
+			compatible = "mediatek,mt8653-star-emac", "mediatek,mt85xx-star-emac";
+			reg = <0x70033000 0x140>;
+			interrupt-parent = <&intc>;
+			interrupts = <89>;
+			phy-mode = "mii";
+			status = "okay";
+		};
+
+		usb0: usb@7000e000 {
+			compatible = "mediatek,mt85xx-musb";
+			reg = <0x7000e000 0x1000>,
+			      <0x70049800 0x100>;
+			interrupt-parent = <&intc>;
+			interrupts = <22>;
+			status = "okay";
+		};
+
+		usb1: usb@7003c000 {
+			compatible = "mediatek,mt85xx-musb";
+			reg = <0x7003c000 0x1000>,
+			      <0x70049900 0x100>;
+			interrupt-parent = <&intc>;
+			interrupts = <85>;
+			status = "okay";
+		};
+
+		usb2: usb@7000f000 {
+			compatible = "mediatek,mt85xx-musb";
+			reg = <0x7000f000 0x1000>,
+			      <0x70049a00 0x100>;
+			interrupt-parent = <&intc>;
+			interrupts = <82>;
+			status = "okay";
+		};
+	};
+};
