@@ -40,6 +40,8 @@
 #define MT85XX_MUSB_DEVCTL	0x060
 #define MT85XX_MUSB_PHY_LINE	0x074
 #define MT85XX_MUSB_FIFO_WIDTH	0x690
+#define MT85XX_MUSB_RXTOG	0x080
+#define MT85XX_MUSB_TXTOG	0x084
 #define MT85XX_CKGEN_USB_CLK	IOMEM(0xfd00007cUL)
 
 extern int mt85xx_gpio_set_output(unsigned int pin, int val);
@@ -88,6 +90,37 @@ static void mt85xx_musb_writeb(void __iomem *addr, unsigned offset, u8 data)
 	local_irq_restore(flags);
 }
 
+static u16 mt85xx_musb_readw(const void __iomem *addr, unsigned offset)
+{
+	unsigned long ptr = (unsigned long)addr + offset;
+	u32 reg = ptr & 0xfffU;
+	u16 val = __raw_readw(addr + offset);
+
+	if (reg == 0x012U || reg == 0x016U) {
+		const void __iomem *mbase = (const void __iomem *)(ptr & ~0xfffUL);
+		u8 ep = __raw_readb(mbase + MUSB_INDEX);
+
+		if (ep > 0) {
+			if (reg == 0x012U) {
+				u32 tog = __raw_readl(mbase + MT85XX_MUSB_TXTOG);
+
+				if (tog & BIT(ep))
+					val |= MUSB_TXCSR_H_DATATOGGLE;
+				else
+					val &= ~MUSB_TXCSR_H_DATATOGGLE;
+			} else {
+				u32 tog = __raw_readl(mbase + MT85XX_MUSB_RXTOG);
+
+				if (tog & BIT(ep))
+					val |= MUSB_RXCSR_H_DATATOGGLE;
+				else
+					val &= ~MUSB_RXCSR_H_DATATOGGLE;
+			}
+		}
+	}
+	return val;
+}
+
 static void mt85xx_musb_writew(void __iomem *addr, unsigned offset, u16 data)
 {
 	unsigned long flags;
@@ -95,9 +128,35 @@ static void mt85xx_musb_writew(void __iomem *addr, unsigned offset, u16 data)
 	void __iomem *aligned = (void __iomem *)(ptr & ~3UL);
 	unsigned int shift = (ptr & 3U) * 8U;
 	u32 reg = (unsigned long)aligned & 0xfffU;
+	u32 exact = ptr & 0xfffU;
 	u32 val;
 
 	local_irq_save(flags);
+	if (exact == 0x012U && (data & MUSB_TXCSR_H_WR_DATATOGGLE)) {
+		void __iomem *mbase = (void __iomem *)(ptr & ~0xfffUL);
+		u8 ep = __raw_readb(mbase + MUSB_INDEX);
+
+		if (ep > 0) {
+			u32 bit = 1U << ep;
+			u32 tog = (data & MUSB_TXCSR_H_DATATOGGLE) ? bit : 0U;
+
+			__raw_writel(tog | (bit << 16), mbase + MT85XX_MUSB_TXTOG);
+			__raw_writel(tog, mbase + MT85XX_MUSB_TXTOG);
+		}
+		data &= ~(MUSB_TXCSR_H_WR_DATATOGGLE | MUSB_TXCSR_H_DATATOGGLE);
+	} else if (exact == 0x016U && (data & MUSB_RXCSR_H_WR_DATATOGGLE)) {
+		void __iomem *mbase = (void __iomem *)(ptr & ~0xfffUL);
+		u8 ep = __raw_readb(mbase + MUSB_INDEX);
+
+		if (ep > 0) {
+			u32 bit = 1U << ep;
+			u32 tog = (data & MUSB_RXCSR_H_DATATOGGLE) ? bit : 0U;
+
+			__raw_writel(tog | (bit << 16), mbase + MT85XX_MUSB_RXTOG);
+			__raw_writel(tog, mbase + MT85XX_MUSB_RXTOG);
+		}
+		data &= ~(MUSB_RXCSR_H_WR_DATATOGGLE | MUSB_RXCSR_H_DATATOGGLE);
+	}
 	val = __raw_readl(aligned);
 	if (reg == 0x000U && (ptr & 3U) == 0U)
 		val &= 0x0000ffffU;
@@ -339,6 +398,7 @@ static const struct musb_platform_ops mt85xx_musb_ops = {
 	.quirks		= MUSB_INDEXED_EP,
 	.fifo_mode	= 2,
 	.busctl_offset	= mt85xx_musb_busctl_offset,
+	.readw		= mt85xx_musb_readw,
 	.writeb		= mt85xx_musb_writeb,
 	.writew		= mt85xx_musb_writew,
 	.read_fifo	= mt85xx_musb_read_fifo,
