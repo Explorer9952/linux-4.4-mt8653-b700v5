@@ -734,6 +734,7 @@ config ARCH_MT85XX
 	select CLKSRC_OF
 	select CPU_V6
 	select GENERIC_CLOCKEVENTS
+	select COMMON_CLK
 	select HAVE_CLK
 	select IRQ_DOMAIN
 	select MIGHT_HAVE_CACHE_L2X0

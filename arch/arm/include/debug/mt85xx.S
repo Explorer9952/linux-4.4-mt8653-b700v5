@@ -11,8 +11,8 @@
 #define MT85XX_UART_TX_RDY	(1 << 1)
 
 		.macro	addruart, rp, rv, tmp
-		ldr	\rp, =CONFIG_DEBUG_UART_PHYS
-		ldr	\rv, =CONFIG_DEBUG_UART_VIRT
+		ldr	\rp, =0x7000c000
+		ldr	\rv, =0xfd00c000
 		.endm
 
 		.macro	senduart, rd, rx
