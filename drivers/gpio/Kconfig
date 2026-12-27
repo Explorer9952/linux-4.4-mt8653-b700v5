@@ -1012,6 +1012,15 @@ config GPIO_MC33880
 
 endmenu
 
+config GPIO_MT85XX
+	bool "MediaTek MT85xx/MT8653 GPIO support"
+	depends on ARCH_MT85XX
+	select GPIOLIB
+	default y
+	help
+	  GPIO controller driver for MediaTek MT85xx / MT8653 (ZTE B700V5),
+	  covering CKGEN (0..86) and PDWNC (87..113) GPIO banks.
+
 menu "SPI or I2C GPIO expanders"
 	depends on (SPI_MASTER && !I2C) || I2C
 

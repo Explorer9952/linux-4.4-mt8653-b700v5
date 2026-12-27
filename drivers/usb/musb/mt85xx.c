@@ -31,6 +31,31 @@
 #define MT85XX_MUSB_L1_EN_VAL	0x2fU
 #define MT85XX_MUSB_DEVCTL	0x060
 #define MT85XX_MUSB_PHY_LINE	0x074
+#define MT85XX_CKGEN_USB_CLK	IOMEM(0xfd00007cUL)
+
+extern int mt85xx_gpio_set_output(unsigned int pin, int val);
+
+static bool mt85xx_usb_vbus_done;
+static DEFINE_MUTEX(mt85xx_usb_vbus_lock);
+
+static void mt85xx_usb_enable_vbus(void)
+{
+	static const unsigned int vbus_pins[] = { 2, 3, 7, 65 };
+	int i;
+
+	mutex_lock(&mt85xx_usb_vbus_lock);
+	if (!mt85xx_usb_vbus_done) {
+		/* Enable USB clock gate (verified from U-Boot 0x1e03fef0) */
+		writel(readl(MT85XX_CKGEN_USB_CLK) | BIT(16),
+		       MT85XX_CKGEN_USB_CLK);
+		/* Power on USB VBUS GPIOs (verified from U-Boot 0x1e0176cc) */
+		for (i = 0; i < ARRAY_SIZE(vbus_pins); i++)
+			mt85xx_gpio_set_output(vbus_pins[i], 1);
+		msleep(50);
+		mt85xx_usb_vbus_done = true;
+	}
+	mutex_unlock(&mt85xx_usb_vbus_lock);
+}
 
 struct mt85xx_musb_glue {
 	struct device *dev;
@@ -105,6 +130,7 @@ static int mt85xx_musb_init(struct musb *musb)
 	struct mt85xx_musb_glue *glue = dev_get_drvdata(musb->controller->parent);
 	u8 devctl;
 
+	mt85xx_usb_enable_vbus();
 	mt85xx_usb_phy_init(glue->phy_base);
 
 	mutex_lock(&mt85xx_nop_lock);
@@ -116,11 +142,15 @@ static int mt85xx_musb_init(struct musb *musb)
 	musb->xceiv = usb_get_phy(USB_PHY_TYPE_USB2);
 	musb->isr = mt85xx_musb_interrupt;
 
-	/* Enable MT85xx USB MAC line state and level-1 interrupts */
+	/* Enable MT85xx USB MAC line state, L1 IRQs, and MAC+0x200 init */
 	devctl = readb(musb->mregs + MT85XX_MUSB_PHY_LINE);
 	writeb(devctl | 0x80, musb->mregs + MT85XX_MUSB_PHY_LINE);
 	writel(readl(musb->mregs + MT85XX_MUSB_L1_EN) | MT85XX_MUSB_L1_EN_VAL,
 	       musb->mregs + MT85XX_MUSB_L1_EN);
+	{
+		u32 m200 = readl(musb->mregs + 0x200);
+		writel((m200 & ~0xff0000U) | 0x0f0000U, musb->mregs + 0x200);
+	}
 	msleep(10);
 
 	return 0;
@@ -156,6 +186,7 @@ static void mt85xx_musb_set_vbus(struct musb *musb, int is_on)
 
 static const struct musb_platform_ops mt85xx_musb_ops = {
 	.quirks		= MUSB_INDEXED_EP,
+	.fifo_mode	= 4,
 	.init		= mt85xx_musb_init,
 	.exit		= mt85xx_musb_exit,
 	.set_vbus	= mt85xx_musb_set_vbus,
@@ -163,6 +194,7 @@ static const struct musb_platform_ops mt85xx_musb_ops = {
 
 static struct musb_hdrc_config mt85xx_musb_config = {
 	.multipoint	= true,
+	.dyn_fifo	= true,
 	.num_eps	= 8,
 	.ram_bits	= 12,
 };
@@ -214,6 +246,7 @@ static int mt85xx_musb_probe(struct platform_device *pdev)
 		}
 		res_arr[0] = *mem;
 		res_arr[1] = *irq;
+		res_arr[1].name = "mc";
 		ret = platform_device_add_resources(musb, res_arr, 2);
 		if (ret)
 			goto err_put;

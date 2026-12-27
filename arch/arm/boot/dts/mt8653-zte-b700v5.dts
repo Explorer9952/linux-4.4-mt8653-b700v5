@@ -111,6 +111,14 @@
 			status = "okay";
 		};
 
+		gpio: gpio@70000000 {
+			compatible = "mediatek,mt85xx-gpio";
+			reg = <0x70000000 0x400>,
+			      <0x70024000 0x200>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
 		usb2: usb@7000f000 {
 			compatible = "mediatek,mt85xx-musb";
 			reg = <0x7000f000 0x1000>,
@@ -118,6 +126,41 @@
 			interrupt-parent = <&intc>;
 			interrupts = <82>;
 			status = "okay";
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led-gpio94 {
+			label = "b700v5:led1-gpio94";
+			gpios = <&gpio 94 0>;
+			linux,default-trigger = "heartbeat";
+			default-state = "on";
+		};
+
+		led-gpio95 {
+			label = "b700v5:led2-gpio95";
+			gpios = <&gpio 95 0>;
+			default-state = "off";
+		};
+
+		led-gpio88 {
+			label = "b700v5:led3-gpio88";
+			gpios = <&gpio 88 0>;
+			default-state = "off";
+		};
+
+		led-gpio4 {
+			label = "b700v5:led4-gpio4";
+			gpios = <&gpio 4 0>;
+			default-state = "off";
+		};
+
+		led-gpio6 {
+			label = "b700v5:led5-gpio6";
+			gpios = <&gpio 6 0>;
+			default-state = "off";
 		};
 	};
 };

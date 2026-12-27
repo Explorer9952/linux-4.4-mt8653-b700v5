@@ -30,6 +30,10 @@
 
 #define STAR_DRV_NAME		"mt85xx-star-emac"
 
+static char *macaddr;
+module_param(macaddr, charp, 0444);
+MODULE_PARM_DESC(macaddr, "MAC address (xx:xx:xx:xx:xx:xx)");
+
 /* Star MAC registers (offset from 0x70033000) */
 #define STAR_PHY_CTRL0		0x00
 #define STAR_PHY_CTRL1		0x04
@@ -645,6 +649,15 @@ static int star_probe(struct platform_device *pdev)
 	ndev->netdev_ops = &star_netdev_ops;
 	SET_NETDEV_DEV(ndev, &pdev->dev);
 
+	{
+		u8 param_mac[ETH_ALEN];
+		if (macaddr && mac_pton(macaddr, param_mac) &&
+		    is_valid_ether_addr(param_mac)) {
+			ether_addr_copy(ndev->dev_addr, param_mac);
+			goto mac_ready;
+		}
+	}
+
 	mac = of_get_mac_address(pdev->dev.of_node);
 	if (mac && is_valid_ether_addr(mac)) {
 		ether_addr_copy(ndev->dev_addr, mac);
@@ -661,6 +674,7 @@ static int star_probe(struct platform_device *pdev)
 		else
 			eth_hw_addr_random(ndev);
 	}
+mac_ready:
 
 	star_reset_clock();
 	star_reset_mac(priv);
