@@ -729,6 +729,7 @@ config ARCH_DAVINCI
 config ARCH_MT85XX
 	bool "MediaTek MT85xx / MT8653 (ZTE B700V5)"
 	depends on MMU
+	select ARCH_REQUIRE_GPIOLIB
 	select AUTO_ZRELADDR
 	select CACHE_L2X0
 	select CLKSRC_OF
