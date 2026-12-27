@@ -391,6 +391,16 @@ config MTD_NAND_GPMI_NAND
 	 block, such as SD card. So pay attention to it when you enable
 	 the GPMI.
 
+config MTD_NAND_MT85XX
+	tristate "MediaTek MT85xx / MT8653 NFI NAND controller"
+	depends on ARCH_MT85XX || COMPILE_TEST
+	depends on MTD_NAND
+	help
+	  Support for MediaTek MT85xx / MT8653 NFI + NFIECC NAND flash
+	  controller (ZTE ZXV10 B700V5, 256MB NAND). Defaults to read-only
+	  safety mode unless enabled via writable=1 or DT property
+	  mediatek,nand-writable.
+
 config MTD_NAND_BRCMNAND
 	tristate "Broadcom STB NAND controller"
 	depends on ARM || ARM64 || MIPS
