@@ -261,4 +261,7 @@
 /* STM32 USART */
 #define PORT_STM32	113
 
+/* MediaTek MT85xx / MT8653 UART */
+#define PORT_MT85XX	114
+
 #endif /* _UAPILINUX_SERIAL_CORE_H */

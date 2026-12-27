@@ -1613,6 +1613,21 @@ config SERIAL_SPRD_CONSOLE
 	  with "earlycon" on the kernel command line. The console is
 	  enabled when early_param is processed.
 
+config SERIAL_MT85XX
+	bool "MediaTek MT85xx / MT8653 serial port support"
+	depends on ARCH_MT85XX || COMPILE_TEST
+	select SERIAL_CORE
+	help
+	  Driver for the MediaTek MT85xx / MT8653 UART controller (ttyMT0).
+
+config SERIAL_MT85XX_CONSOLE
+	bool "Console on MediaTek MT85xx / MT8653 serial port"
+	depends on SERIAL_MT85XX=y
+	select SERIAL_CORE_CONSOLE
+	select SERIAL_EARLYCON
+	help
+	  Enable kernel console and earlycon support on ttyMT0.
+
 config SERIAL_STM32
 	tristate "STMicroelectronics STM32 serial port support"
 	select SERIAL_CORE
