@@ -62,6 +62,14 @@ endchoice
 
 comment "Platform Glue Layer"
 
+config USB_MUSB_MT85XX
+	tristate "MediaTek MT85xx / MT8653 MUSB host glue"
+	depends on ARCH_MT85XX || COMPILE_TEST
+	depends on USB_MUSB_HOST
+	help
+	  Support for the 3 MediaTek MT8653 Mentor USB controllers
+	  (0x7000e000 IRQ 22, 0x7003c000 IRQ 85, 0x7000f000 IRQ 82).
+
 config USB_MUSB_SUNXI
 	tristate "Allwinner (sunxi)"
 	depends on ARCH_SUNXI
