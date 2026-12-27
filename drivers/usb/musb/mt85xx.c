@@ -186,7 +186,7 @@ static void mt85xx_musb_set_vbus(struct musb *musb, int is_on)
 
 static const struct musb_platform_ops mt85xx_musb_ops = {
 	.quirks		= MUSB_INDEXED_EP,
-	.fifo_mode	= 4,
+	.fifo_mode	= 2,
 	.init		= mt85xx_musb_init,
 	.exit		= mt85xx_musb_exit,
 	.set_vbus	= mt85xx_musb_set_vbus,
@@ -196,7 +196,7 @@ static struct musb_hdrc_config mt85xx_musb_config = {
 	.multipoint	= true,
 	.dyn_fifo	= true,
 	.num_eps	= 8,
-	.ram_bits	= 12,
+	.ram_bits	= 10,
 };
 
 static int mt85xx_musb_probe(struct platform_device *pdev)
