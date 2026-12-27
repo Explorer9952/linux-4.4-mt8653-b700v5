@@ -1,0 +1,23 @@
+#
+# MediaTek network device configuration
+#
+
+config NET_VENDOR_MEDIATEK
+	bool "MediaTek Ethernet devices"
+	default y if ARCH_MT85XX
+	depends on ARCH_MT85XX || COMPILE_TEST
+	---help---
+	  If you have a network (Ethernet) card belonging to this class, say Y.
+
+if NET_VENDOR_MEDIATEK
+
+config MT85XX_STAR_EMAC
+	tristate "MediaTek MT85xx / MT8653 Star EMAC support"
+	depends on ARCH_MT85XX || COMPILE_TEST
+	select PHYLIB
+	select MII
+	---help---
+	  This driver supports the MediaTek Star 10/100 Ethernet MAC found on
+	  MT85xx / MT8560 / MT8653 SoCs (ZTE ZXV10 B700V5).
+
+endif # NET_VENDOR_MEDIATEK
