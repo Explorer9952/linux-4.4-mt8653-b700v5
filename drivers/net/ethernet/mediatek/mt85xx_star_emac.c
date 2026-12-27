@@ -204,6 +204,9 @@ static int star_mdio_read(struct mii_bus *bus, int phy_addr, int phy_reg)
 	u32 cmd;
 
 	mutex_lock(&priv->mdio_lock);
+	/* Clear sticky W1C RW_OK flag before issuing MDIO transaction */
+	star_wr(priv, STAR_PHY_CTRL0, PHY_CTRL0_RW_OK);
+	wmb();
 	cmd = PHY_CTRL0_RD_CMD |
 	      ((phy_reg & 0x1f) << PHY_CTRL0_REG_SHIFT) |
 	      (phy_addr & 0x1f);
@@ -213,7 +216,7 @@ static int star_mdio_read(struct mii_bus *bus, int phy_addr, int phy_reg)
 		cmd = star_rd(priv, STAR_PHY_CTRL0);
 		if (cmd & PHY_CTRL0_RW_OK)
 			break;
-		cpu_relax();
+		udelay(1);
 	}
 	mutex_unlock(&priv->mdio_lock);
 
@@ -227,6 +230,9 @@ static int star_mdio_write(struct mii_bus *bus, int phy_addr, int phy_reg, u16 v
 	u32 cmd;
 
 	mutex_lock(&priv->mdio_lock);
+	/* Clear sticky W1C RW_OK flag before issuing MDIO transaction */
+	star_wr(priv, STAR_PHY_CTRL0, PHY_CTRL0_RW_OK);
+	wmb();
 	cmd = ((u32)val << PHY_CTRL0_DATA_SHIFT) |
 	      PHY_CTRL0_WT_CMD |
 	      ((phy_reg & 0x1f) << PHY_CTRL0_REG_SHIFT) |
@@ -236,7 +242,7 @@ static int star_mdio_write(struct mii_bus *bus, int phy_addr, int phy_reg, u16 v
 	while (--timeout > 0) {
 		if (star_rd(priv, STAR_PHY_CTRL0) & PHY_CTRL0_RW_OK)
 			break;
-		cpu_relax();
+		udelay(1);
 	}
 	mutex_unlock(&priv->mdio_lock);
 
@@ -248,6 +254,23 @@ static void star_set_mac_addr(struct star_priv *priv, const u8 *addr)
 	star_wr(priv, STAR_MY_MAC_H, (addr[0] << 8) | addr[1]);
 	star_wr(priv, STAR_MY_MAC_L,
 		(addr[2] << 24) | (addr[3] << 16) | (addr[4] << 8) | addr[5]);
+}
+
+static struct sk_buff *star_alloc_rx_skb(struct net_device *ndev)
+{
+	struct sk_buff *skb;
+	unsigned long off;
+
+	skb = netdev_alloc_skb(ndev, STAR_RX_BUF_SIZE + 32);
+	if (!skb)
+		return NULL;
+
+	/* Star EMAC requires 16-byte aligned RX buffer and inserts 2B pad */
+	off = (unsigned long)skb->data & 15;
+	if (off)
+		skb_reserve(skb, 16 - off);
+	skb_reserve(skb, 2);
+	return skb;
 }
 
 static int star_init_rings(struct star_priv *priv)
@@ -277,11 +300,11 @@ static int star_init_rings(struct star_priv *priv)
 
 	for (i = 0; i < STAR_RX_DESC_NUM; i++) {
 		u32 ctrl = ((i == STAR_RX_DESC_NUM - 1) ? DESC_EOR : 0) | STAR_RX_BUF_SIZE;
-		skb = netdev_alloc_skb_ip_align(priv->ndev, STAR_RX_BUF_SIZE);
+		skb = star_alloc_rx_skb(priv->ndev);
 		if (!skb)
 			return -ENOMEM;
 		priv->rx_skb[i] = skb;
-		priv->rx_dma[i] = dma_map_single(priv->dev, skb->data,
+		priv->rx_dma[i] = dma_map_single(priv->dev, skb->data - 2,
 						 STAR_RX_BUF_SIZE, DMA_FROM_DEVICE);
 		priv->rx_desc[i].buffer = cpu_to_le32(priv->rx_dma[i]);
 		priv->rx_desc[i].vtag = 0;
@@ -351,7 +374,12 @@ static void star_tx_reclaim(struct star_priv *priv)
 			priv->tx_skb[idx] = NULL;
 		}
 		priv->tx_desc[idx].buffer = 0;
+		priv->tx_desc[idx].vtag = 0;
 		priv->tx_desc[idx].priv = 0;
+		wmb();
+		priv->tx_desc[idx].ctrl_stat =
+			cpu_to_le32(DESC_COWN |
+				    ((idx == STAR_TX_DESC_NUM - 1) ? DESC_EOR : 0));
 		priv->tx_tail = (idx + 1) % STAR_TX_DESC_NUM;
 	}
 
@@ -380,12 +408,16 @@ static int star_poll(struct napi_struct *napi, int budget)
 		dma_unmap_single(priv->dev, priv->rx_dma[idx],
 				 STAR_RX_BUF_SIZE, DMA_FROM_DEVICE);
 
-		new_skb = netdev_alloc_skb_ip_align(priv->ndev, STAR_RX_BUF_SIZE);
-		if (likely(new_skb && len > 4 && len <= STAR_RX_BUF_SIZE)) {
-			skb_put(skb, len - 4);
+		new_skb = star_alloc_rx_skb(priv->ndev);
+		if (likely(new_skb &&
+			   (ctrl & (DESC_FS | DESC_LS)) == (DESC_FS | DESC_LS) &&
+			   !(ctrl & (BIT(24) | BIT(25))) &&
+			   len > 0 && len <= STAR_RX_BUF_SIZE)) {
+			/* Hardware strips FCS (MAC_CFG_INIT_VAL=0x02117c00) */
+			skb_put(skb, len);
 			skb->protocol = eth_type_trans(skb, priv->ndev);
 			priv->ndev->stats.rx_packets++;
-			priv->ndev->stats.rx_bytes += len - 4;
+			priv->ndev->stats.rx_bytes += len;
 			netif_receive_skb(skb);
 			priv->rx_skb[idx] = new_skb;
 		} else {
@@ -395,10 +427,12 @@ static int star_poll(struct napi_struct *napi, int budget)
 		}
 
 		priv->rx_dma[idx] = dma_map_single(priv->dev,
-						   priv->rx_skb[idx]->data,
+						   priv->rx_skb[idx]->data - 2,
 						   STAR_RX_BUF_SIZE,
 						   DMA_FROM_DEVICE);
 		desc->buffer = cpu_to_le32(priv->rx_dma[idx]);
+		desc->vtag = 0;
+		desc->priv = 0;
 		wmb();
 		desc->ctrl_stat = cpu_to_le32(((idx == STAR_RX_DESC_NUM - 1) ?
 					       DESC_EOR : 0) | STAR_RX_BUF_SIZE);
@@ -406,12 +440,17 @@ static int star_poll(struct napi_struct *napi, int budget)
 		work_done++;
 	}
 
+	if (work_done > 0)
+		star_wr(priv, STAR_RX_DMA_CTRL,
+			star_rd(priv, STAR_RX_DMA_CTRL) | BIT(2));
+
 	star_tx_reclaim(priv);
 
 	if (work_done < budget) {
 		napi_complete(napi);
 		star_wr(priv, STAR_INT_MASK,
-			INT_MASK_ALL & ~(INT_RX_COMPLETE | INT_TX_COMPLETE));
+			INT_MASK_ALL & ~(INT_RX_COMPLETE | INT_RX_RING_EMPTY |
+					 INT_TX_COMPLETE));
 	}
 	return work_done;
 }
@@ -468,14 +507,19 @@ static netdev_tx_t star_start_xmit(struct sk_buff *skb, struct net_device *ndev)
 
 	priv->tx_skb[idx] = skb;
 	desc->buffer = cpu_to_le32(dma);
+	desc->vtag = 0;
+	desc->priv = 0;
 	ctrl = DESC_FS | DESC_LS | DESC_INT | (max_t(unsigned int, skb->len, 60) & DESC_LEN_MASK);
 	if (idx == STAR_TX_DESC_NUM - 1)
 		ctrl |= DESC_EOR;
+	/* Keep DESC_COWN set while filling descriptor, then hand off to HW */
+	desc->ctrl_stat = cpu_to_le32(DESC_COWN | ctrl);
 	wmb();
 	desc->ctrl_stat = cpu_to_le32(ctrl);
+	wmb();
 
 	priv->tx_head = next;
-	star_wr(priv, STAR_TX_DMA_CTRL, 0x1);
+	star_wr(priv, STAR_TX_DMA_CTRL, star_rd(priv, STAR_TX_DMA_CTRL) | BIT(2));
 	spin_unlock_irqrestore(&priv->lock, flags);
 	return NETDEV_TX_OK;
 }
@@ -507,6 +551,8 @@ static int star_open(struct net_device *ndev)
 	star_wr(priv, STAR_MAC_CFG, MAC_CFG_INIT_VAL);
 	star_wr(priv, STAR_FC_CFG, FC_CFG_INIT_VAL);
 	star_wr(priv, STAR_AHB_BURST, AHB_BURST_INIT_VAL);
+	star_wr(priv, STAR_HASH_CTRL, star_rd(priv, STAR_HASH_CTRL) | BIT(31));
+	star_wr(priv, STAR_ARL_CFG, star_rd(priv, STAR_ARL_CFG) & ~(BIT(4) | BIT(0)));
 
 	ret = star_init_rings(priv);
 	if (ret) {
@@ -531,8 +577,10 @@ static int star_open(struct net_device *ndev)
 
 	napi_enable(&priv->napi);
 	star_wr(priv, STAR_INT_MASK,
-		INT_MASK_ALL & ~(INT_RX_COMPLETE | INT_TX_COMPLETE));
-	star_wr(priv, STAR_RX_DMA_CTRL, 0x1);
+		INT_MASK_ALL & ~(INT_RX_COMPLETE | INT_RX_RING_EMPTY |
+				 INT_TX_COMPLETE));
+	star_wr(priv, STAR_TX_DMA_CTRL, star_rd(priv, STAR_TX_DMA_CTRL) | BIT(0));
+	star_wr(priv, STAR_RX_DMA_CTRL, star_rd(priv, STAR_RX_DMA_CTRL) | BIT(0));
 	netif_start_queue(ndev);
 	return 0;
 }
@@ -598,10 +646,21 @@ static int star_probe(struct platform_device *pdev)
 	SET_NETDEV_DEV(ndev, &pdev->dev);
 
 	mac = of_get_mac_address(pdev->dev.of_node);
-	if (mac && is_valid_ether_addr(mac))
+	if (mac && is_valid_ether_addr(mac)) {
 		ether_addr_copy(ndev->dev_addr, mac);
-	else
-		eth_hw_addr_random(ndev);
+	} else {
+		u32 mh = star_rd(priv, STAR_MY_MAC_H);
+		u32 ml = star_rd(priv, STAR_MY_MAC_L);
+		u8 hw_mac[ETH_ALEN] = {
+			(mh >> 8) & 0xff, mh & 0xff,
+			(ml >> 24) & 0xff, (ml >> 16) & 0xff,
+			(ml >> 8) & 0xff, ml & 0xff,
+		};
+		if (is_valid_ether_addr(hw_mac))
+			ether_addr_copy(ndev->dev_addr, hw_mac);
+		else
+			eth_hw_addr_random(ndev);
+	}
 
 	star_reset_clock();
 	star_reset_mac(priv);
