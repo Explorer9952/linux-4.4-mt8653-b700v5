@@ -330,9 +330,15 @@ static void mt85xx_musb_set_vbus(struct musb *musb, int is_on)
 	musb_writeb(musb->mregs, MUSB_DEVCTL, devctl);
 }
 
+static u32 mt85xx_musb_busctl_offset(u8 epnum, u16 offset)
+{
+	return 0x480 + (0x08 * epnum) + offset;
+}
+
 static const struct musb_platform_ops mt85xx_musb_ops = {
 	.quirks		= MUSB_INDEXED_EP,
 	.fifo_mode	= 2,
+	.busctl_offset	= mt85xx_musb_busctl_offset,
 	.writeb		= mt85xx_musb_writeb,
 	.writew		= mt85xx_musb_writew,
 	.read_fifo	= mt85xx_musb_read_fifo,
