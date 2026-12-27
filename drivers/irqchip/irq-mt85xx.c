@@ -152,8 +152,8 @@ static void __exception_irq_entry mt85xx_handle_irq(struct pt_regs *regs)
 	en = readl_relaxed(mt85xx_ic.bim_base + BIM_IRQEN0);
 	st = readl_relaxed(mt85xx_ic.bim_base + BIM_IRQST0);
 	pending = st & en;
-	if (st & BIT(17))
-		pending = st & BIT(17);
+	if (pending & BIT(17))
+		pending = BIT(17);
 	if (pending) {
 		hw = __fls(pending);
 		handle_domain_irq(mt85xx_ic.domain, hw, regs);
