@@ -726,6 +726,24 @@ config ARCH_DAVINCI
 	help
 	  Support for TI's DaVinci platform.
 
+config ARCH_MT85XX
+	bool "MediaTek MT85xx / MT8653 (ZTE B700V5)"
+	depends on MMU
+	select AUTO_ZRELADDR
+	select CACHE_L2X0
+	select CLKSRC_OF
+	select CPU_V6
+	select GENERIC_CLOCKEVENTS
+	select HAVE_CLK
+	select IRQ_DOMAIN
+	select MIGHT_HAVE_CACHE_L2X0
+	select MULTI_IRQ_HANDLER
+	select SPARSE_IRQ
+	select USE_OF
+	help
+	  Support for MediaTek MT85xx / MT8560 / MT8653 SoCs such as the
+	  ZTE ZXV10 B700V5 IPTV set-top box (Marvell PJ4 in ARMv6 mode).
+
 config ARCH_OMAP1
 	bool "TI OMAP1"
 	depends on MMU
@@ -869,6 +887,8 @@ source "arch/arm/mach-mv78xx0/Kconfig"
 source "arch/arm/mach-imx/Kconfig"
 
 source "arch/arm/mach-mediatek/Kconfig"
+
+source "arch/arm/mach-mt85xx/Kconfig"
 
 source "arch/arm/mach-mxs/Kconfig"
 

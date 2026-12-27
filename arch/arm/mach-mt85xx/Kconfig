@@ -1,0 +1,6 @@
+config MACH_MT8653_B700V5
+	bool "ZTE ZXV10 B700V5 (MT8653)"
+	depends on ARCH_MT85XX
+	default y
+	help
+	  Support for ZTE ZXV10 B700V5 set-top box based on MediaTek MT8653.
