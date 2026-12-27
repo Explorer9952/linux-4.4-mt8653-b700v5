@@ -1,13 +1,20 @@
 /*
  * MediaTek MT85xx / MT8653 MUSB (Mentor HDRC) glue driver
  *
- * Verified from stock Linux 2.6.35 kernel1.img (MUC_hcd_probe / MUC_Irq):
+ * Verified from stock Linux 2.6.35 kernel1.img (MUC_hcd_probe / MUC_Irq /
+ * MGC_LoadFifo / MGC_UnloadFifo):
  *   Port 0: MAC 0x7000e000, PHY 0x70049800, IRQ 22
  *   Port 1: MAC 0x7003c000, PHY 0x70049900, IRQ 85
  *   Port 2: MAC 0x7000f000, PHY 0x70049a00, IRQ 82
- *   Common PHY init: +0x68 (bit14 pulse, clr bit18), +0x6c (0x3e2c),
- *                    +0x00, +0x04 (|3), +0x10 (0x5503), +0x18 (0xc0000).
- *   MTK level1 interrupt enable at MAC+0xa4 = 0x2f.
+ *   - All MMIO writes MUST be 32-bit aligned (RMW with W1C guards for
+ *     INTRTX @ 0x000[31:16], INTRRX @ 0x004[15:0], INTRUSB @ 0x008[23:16]).
+ *   - FIFO reads/writes are ALWAYS 32-bit, with MAC+0x690 controlling width:
+ *     2 = 32-bit, 1 = 16-bit tail, 0 = 8-bit tail.
+ *   - PHY init: +0x68 (bit14 pulse, clr bit18), +0x6c (0x3e2c),
+ *               +0x10 (bits 18:16 = 5), +0x00 (bits 30:28 = 2),
+ *               +0x04 (|3), +0x10 (0x5503), +0x18 (0xc0000).
+ *   - MAC+0x74: set bit 7 and clear bit 6 via 32-bit RMW.
+ *   - MTK level1 interrupt enable at MAC+0xa4 = 0x2f.
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 2 as
@@ -22,6 +29,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
+#include <linux/string.h>
 #include <linux/usb/musb.h>
 #include <linux/usb/usb_phy_generic.h>
 
@@ -31,6 +39,7 @@
 #define MT85XX_MUSB_L1_EN_VAL	0x2fU
 #define MT85XX_MUSB_DEVCTL	0x060
 #define MT85XX_MUSB_PHY_LINE	0x074
+#define MT85XX_MUSB_FIFO_WIDTH	0x690
 #define MT85XX_CKGEN_USB_CLK	IOMEM(0xfd00007cUL)
 
 extern int mt85xx_gpio_set_output(unsigned int pin, int val);
@@ -55,6 +64,126 @@ static void mt85xx_usb_enable_vbus(void)
 		mt85xx_usb_vbus_done = true;
 	}
 	mutex_unlock(&mt85xx_usb_vbus_lock);
+}
+
+static void mt85xx_musb_writeb(void __iomem *addr, unsigned offset, u8 data)
+{
+	unsigned long flags;
+	unsigned long ptr = (unsigned long)addr + offset;
+	void __iomem *aligned = (void __iomem *)(ptr & ~3UL);
+	unsigned int shift = (ptr & 3U) * 8U;
+	u32 reg = (unsigned long)aligned & 0xfffU;
+	u32 val;
+
+	local_irq_save(flags);
+	val = __raw_readl(aligned);
+	if (reg == 0x000U && (ptr & 3U) < 2U)
+		val &= 0x0000ffffU;
+	else if (reg == 0x004U && (ptr & 3U) >= 2U)
+		val &= 0xffff0000U;
+	else if (reg == 0x008U && (ptr & 3U) != 2U)
+		val &= ~0x00ff0000U;
+	val = (val & ~(0xffU << shift)) | ((u32)data << shift);
+	__raw_writel(val, aligned);
+	local_irq_restore(flags);
+}
+
+static void mt85xx_musb_writew(void __iomem *addr, unsigned offset, u16 data)
+{
+	unsigned long flags;
+	unsigned long ptr = (unsigned long)addr + offset;
+	void __iomem *aligned = (void __iomem *)(ptr & ~3UL);
+	unsigned int shift = (ptr & 3U) * 8U;
+	u32 reg = (unsigned long)aligned & 0xfffU;
+	u32 val;
+
+	local_irq_save(flags);
+	val = __raw_readl(aligned);
+	if (reg == 0x000U && (ptr & 3U) == 0U)
+		val &= 0x0000ffffU;
+	else if (reg == 0x004U && (ptr & 3U) == 2U)
+		val &= 0xffff0000U;
+	else if (reg == 0x008U)
+		val &= ~0x00ff0000U;
+	val = (val & ~(0xffffU << shift)) | ((u32)data << shift);
+	__raw_writel(val, aligned);
+	local_irq_restore(flags);
+}
+
+static void mt85xx_musb_write_fifo(struct musb_hw_ep *hw_ep, u16 len,
+				   const u8 *src)
+{
+	struct musb *musb = hw_ep->musb;
+	void __iomem *fifo = hw_ep->fifo;
+	void __iomem *mregs = musb->mregs;
+	u32 val;
+
+	if (unlikely(len == 0))
+		return;
+
+	while (len >= 4) {
+		if (likely(((unsigned long)src & 3UL) == 0))
+			val = *(const u32 *)src;
+		else
+			memcpy(&val, src, 4);
+		writel(val, fifo);
+		src += 4;
+		len -= 4;
+	}
+
+	if (len >= 2) {
+		val = 0;
+		memcpy(&val, src, 2);
+		writel(1, mregs + MT85XX_MUSB_FIFO_WIDTH);
+		writel(val, fifo);
+		src += 2;
+		len -= 2;
+	}
+
+	if (len == 1) {
+		val = *src;
+		writel(0, mregs + MT85XX_MUSB_FIFO_WIDTH);
+		writel(val, fifo);
+	}
+
+	writel(2, mregs + MT85XX_MUSB_FIFO_WIDTH);
+}
+
+static void mt85xx_musb_read_fifo(struct musb_hw_ep *hw_ep, u16 len, u8 *dst)
+{
+	struct musb *musb = hw_ep->musb;
+	void __iomem *fifo = hw_ep->fifo;
+	void __iomem *mregs = musb->mregs;
+	u32 val;
+
+	if (unlikely(len == 0))
+		return;
+
+	while (len >= 4) {
+		val = readl(fifo);
+		if (likely(((unsigned long)dst & 3UL) == 0))
+			*(u32 *)dst = val;
+		else
+			memcpy(dst, &val, 4);
+		dst += 4;
+		len -= 4;
+	}
+
+	if (len >= 2) {
+		writel(1, mregs + MT85XX_MUSB_FIFO_WIDTH);
+		val = readl(fifo);
+		memcpy(dst, &val, 2);
+		dst += 2;
+		len -= 2;
+	}
+
+	if (len == 1) {
+		writel(0, mregs + MT85XX_MUSB_FIFO_WIDTH);
+		val = readl(fifo);
+		*dst = (u8)val;
+	}
+
+	writel(2, mregs + MT85XX_MUSB_FIFO_WIDTH);
 }
 
 struct mt85xx_musb_glue {
@@ -87,6 +216,14 @@ static void mt85xx_usb_phy_init(void __iomem *phy)
 	val = readl(phy + 0x68);
 	writel(val & ~BIT(18), phy + 0x68);
 
+	val = readl(phy + 0x10);
+	val = (val & ~0x70000U) | 0x50000U;
+	writel(val, phy + 0x10);
+
+	val = readl(phy + 0x00);
+	val = (val & ~0x70000000U) | 0x20000000U;
+	writel(val, phy + 0x00);
+
 	val = readl(phy + 0x04);
 	writel(val | 0x3U, phy + 0x04);
 
@@ -118,6 +255,11 @@ static irqreturn_t mt85xx_musb_interrupt(int irq, void *hci)
 	if (musb->int_rx)
 		musb_writew(musb->mregs, MUSB_INTRRX, musb->int_rx);
 
+	/* Match stock MUC_Irq: mask status by enable registers */
+	musb->int_usb &= musb_readb(musb->mregs, MUSB_INTRUSBE);
+	musb->int_tx &= musb_readw(musb->mregs, MUSB_INTRTXE);
+	musb->int_rx &= musb_readw(musb->mregs, MUSB_INTRRXE);
+
 	if (musb->int_usb || musb->int_tx || musb->int_rx)
 		ret = musb_interrupt(musb);
 	spin_unlock_irqrestore(&musb->lock, flags);
@@ -128,7 +270,8 @@ static irqreturn_t mt85xx_musb_interrupt(int irq, void *hci)
 static int mt85xx_musb_init(struct musb *musb)
 {
 	struct mt85xx_musb_glue *glue = dev_get_drvdata(musb->controller->parent);
-	u8 devctl;
+	u32 line;
+	u32 m200;
 
 	mt85xx_usb_enable_vbus();
 	mt85xx_usb_phy_init(glue->phy_base);
@@ -142,15 +285,18 @@ static int mt85xx_musb_init(struct musb *musb)
 	musb->xceiv = usb_get_phy(USB_PHY_TYPE_USB2);
 	musb->isr = mt85xx_musb_interrupt;
 
-	/* Enable MT85xx USB MAC line state, L1 IRQs, and MAC+0x200 init */
-	devctl = readb(musb->mregs + MT85XX_MUSB_PHY_LINE);
-	writeb(devctl | 0x80, musb->mregs + MT85XX_MUSB_PHY_LINE);
+	/* Enable MT85xx USB MAC line state (set bit 7, clear bit 6) */
+	line = readl(musb->mregs + MT85XX_MUSB_PHY_LINE);
+	writel((line | 0x80U) & ~0x40U, musb->mregs + MT85XX_MUSB_PHY_LINE);
+
+	/* Default FIFO access width = 32-bit */
+	writel(2, musb->mregs + MT85XX_MUSB_FIFO_WIDTH);
+
+	/* Enable L1 IRQs and MAC+0x200 init */
 	writel(readl(musb->mregs + MT85XX_MUSB_L1_EN) | MT85XX_MUSB_L1_EN_VAL,
 	       musb->mregs + MT85XX_MUSB_L1_EN);
-	{
-		u32 m200 = readl(musb->mregs + 0x200);
-		writel((m200 & ~0xff0000U) | 0x0f0000U, musb->mregs + 0x200);
-	}
+	m200 = readl(musb->mregs + 0x200);
+	writel((m200 & ~0xff0000U) | 0x0f0000U, musb->mregs + 0x200);
 	msleep(10);
 
 	return 0;
@@ -187,6 +333,10 @@ static void mt85xx_musb_set_vbus(struct musb *musb, int is_on)
 static const struct musb_platform_ops mt85xx_musb_ops = {
 	.quirks		= MUSB_INDEXED_EP,
 	.fifo_mode	= 2,
+	.writeb		= mt85xx_musb_writeb,
+	.writew		= mt85xx_musb_writew,
+	.read_fifo	= mt85xx_musb_read_fifo,
+	.write_fifo	= mt85xx_musb_write_fifo,
 	.init		= mt85xx_musb_init,
 	.exit		= mt85xx_musb_exit,
 	.set_vbus	= mt85xx_musb_set_vbus,
