@@ -1015,7 +1015,6 @@ endmenu
 config GPIO_MT85XX
 	bool "MediaTek MT85xx/MT8653 GPIO support"
 	depends on ARCH_MT85XX
-	select GPIOLIB
 	default y
 	help
 	  GPIO controller driver for MediaTek MT85xx / MT8653 (ZTE B700V5),
