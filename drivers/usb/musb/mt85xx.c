@@ -59,7 +59,10 @@ static void mt85xx_usb_enable_vbus(void)
 		/* Enable USB clock gate (verified from U-Boot 0x1e03fef0) */
 		writel(readl(MT85XX_CKGEN_USB_CLK) | BIT(16),
 		       MT85XX_CKGEN_USB_CLK);
-		/* Power on USB VBUS GPIOs (verified from U-Boot 0x1e0176cc) */
+		/* Pulse USB VBUS GPIOs LOW->HIGH so warm reboots reset devices */
+		for (i = 0; i < ARRAY_SIZE(vbus_pins); i++)
+			mt85xx_gpio_set_output(vbus_pins[i], 0);
+		msleep(50);
 		for (i = 0; i < ARRAY_SIZE(vbus_pins); i++)
 			mt85xx_gpio_set_output(vbus_pins[i], 1);
 		msleep(50);

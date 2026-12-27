@@ -2007,12 +2007,12 @@ musb_init_controller(struct device *dev, int nIrq, void __iomem *ctrl)
 	 * these early. We initialize the platform specific IO functions
 	 * later on.
 	 */
-	musb_readb = musb_default_readb;
-	musb_writeb = musb_default_writeb;
-	musb_readw = musb_default_readw;
-	musb_writew = musb_default_writew;
-	musb_readl = musb_default_readl;
-	musb_writel = musb_default_writel;
+	musb_readb = musb->ops->readb ? musb->ops->readb : musb_default_readb;
+	musb_writeb = musb->ops->writeb ? musb->ops->writeb : musb_default_writeb;
+	musb_readw = musb->ops->readw ? musb->ops->readw : musb_default_readw;
+	musb_writew = musb->ops->writew ? musb->ops->writew : musb_default_writew;
+	musb_readl = musb->ops->readl ? musb->ops->readl : musb_default_readl;
+	musb_writel = musb->ops->writel ? musb->ops->writel : musb_default_writel;
 
 	/* We need musb_read/write functions initialized for PM */
 	pm_runtime_use_autosuspend(musb->controller);
