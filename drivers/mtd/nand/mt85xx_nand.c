@@ -72,20 +72,29 @@ static bool writable;
 module_param(writable, bool, 0444);
 MODULE_PARM_DESC(writable, "Allow NAND write/erase operations (default: 0 = read-only safe mode)");
 
-/* Verified default B700V5 256MB NAND partition map from stock kernel1.img */
+/* B700V5 256 MiB NAND partition map (first 5 MiB strictly reserved & RO) */
 static struct mtd_partition b700v5_default_parts[] = {
-	{ .name = "boot",    .offset = 0x00000000, .size = 0x00100000, .mask_flags = MTD_WRITEABLE },
-	{ .name = "env",     .offset = 0x00100000, .size = 0x00100000 },
-	{ .name = "conf",    .offset = 0x00200000, .size = 0x00500000 },
-	{ .name = "logo",    .offset = 0x00700000, .size = 0x00400000 },
-	{ .name = "kernel1", .offset = 0x00b00000, .size = 0x00500000 },
-	{ .name = "rootfs1", .offset = 0x01000000, .size = 0x00800000 },
-	{ .name = "app1",    .offset = 0x01800000, .size = 0x04100000 },
-	{ .name = "kernel2", .offset = 0x05900000, .size = 0x00500000 },
-	{ .name = "rootfs2", .offset = 0x05e00000, .size = 0x00800000 },
-	{ .name = "app2",    .offset = 0x06600000, .size = 0x04100000 },
-	{ .name = "vas",     .offset = 0x0a700000, .size = 0x01400000 },
-	{ .name = "data",    .offset = 0x0bb00000, .size = 0x04500000 },
+	{
+		.name       = "bootloader_reserved",
+		.offset     = 0x00000000,
+		.size       = 0x00500000, /* 5 MiB: bootloader + env + reserved */
+		.mask_flags = MTD_WRITEABLE, /* ALWAYS read-only */
+	},
+	{
+		.name       = "kernel",
+		.offset     = 0x00500000,
+		.size       = 0x00600000, /* 6 MiB */
+	},
+	{
+		.name       = "rootfs",
+		.offset     = 0x00b00000,
+		.size       = 0x04000000, /* 64 MiB */
+	},
+	{
+		.name       = "data",
+		.offset     = 0x04b00000,
+		.size       = 0x0b500000, /* 181 MiB */
+	},
 };
 
 static const char *const mt85xx_part_probes[] = { "cmdlinepart", "ofpart", NULL };
@@ -359,6 +368,8 @@ static int mt85xx_nand_probe(struct platform_device *pdev)
 		return ret;
 	}
 
+	/* First 5 MiB bootloader_reserved partition is ALWAYS read-only */
+	b700v5_default_parts[0].mask_flags |= MTD_WRITEABLE;
 	if (!n->allow_write) {
 		int i;
 		for (i = 0; i < ARRAY_SIZE(b700v5_default_parts); i++)
